@@ -1,0 +1,54 @@
+# Local credentials and private overrides
+.env
+.env.*
+!.env.example
+*.local.ini
+*.local.toml
+*.local.yaml
+*.local.yml
+*.pem
+*.key
+*.pfx
+*.p12
+
+# Python environments and caches
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+.coverage
+htmlcov/
+
+# Real author lists, API responses and exports
+# Keep update/merge/merall.py and other source files visible to Git.
+*.xlsx
+*.xls
+*.xlsm
+*.csv
+*.json
+*.jsonl
+*.json.tmp
+*.zip
+LibLibData/
+LibLibDev/
+历史快照/
+
+# Logs and checkpoints
+*.log
+*.log.*
+progress_*.txt
+logs/
+progress/
+
+# Local editor and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini
