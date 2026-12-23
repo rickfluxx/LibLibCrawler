@@ -5,33 +5,37 @@ API：https://api2.liblib.art/api/www/model/video/stream
 分类维度：types（视频模型类型）
 """
 
+import argparse
 import json
 import os
-import random
+import sys
 import time
 import uuid
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
-from datetime import datetime
+from pathlib import Path
 
 import pandas as pd
 import requests
+
+# 支持在仓库根目录或业务目录直接运行脚本。
+REPO = Path(__file__).resolve().parents[1]
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
+
+import config
 
 # ============ 测试开关 ============
 # True: 使用修复后的终止逻辑（严格终止）
 # False: 使用原有终止逻辑（可能存在漏洞但数据量大）
 USE_STRICT_STOP_LOGIC = True  # 修改这里切换逻辑
 
-AUTHOR_EXCEL_BASE_PATH = r"D:\Example\LibLibData\初始表\视频\update"
-# 用于去重对比的总表路径
-AUTHOR_EXCEL_MASTER_PATH = r""
 
-
-def update_author_excel(collected_authors: list):
+def update_author_excel(collected_authors, batch):
     """
-    将本次爬取的作者与本月上一次运行结果对比，
-    按 userUuid 去重后追加到本月 Excel。
+    将本次爬取的作者与本批次上一次运行结果对比，
+    按 userUuid 去重后追加到本批次 Excel。
 
-    本月第一次运行时，没有上一次结果，直接保存。
+    本批次第一次运行时，没有上一次结果，直接保存。
     """
     print("📝 开始更新视频作者总表...")
 
@@ -39,9 +43,10 @@ def update_author_excel(collected_authors: list):
         print("⚠️ 本次没有收集到任何作者信息")
         return
 
-    # 生成本月文件名
-    author_excel_name = f"all_video_userUuid_{datetime.now().strftime('%Y%m')}.xlsx"
-    new_excel_path = os.path.join(AUTHOR_EXCEL_BASE_PATH, author_excel_name)
+    # 生成本批次文件名
+    folder = batch / "update"
+    folder.mkdir(exist_ok=True)
+    new_excel_path = folder / f"all_video_userUuid_{batch.name[:6]}.xlsx"
 
     new_authors_df = pd.DataFrame(collected_authors)
     print(f"📊 本次爬取共收集 {len(new_authors_df)} 条作者记录")
@@ -50,14 +55,14 @@ def update_author_excel(collected_authors: list):
     new_authors_df = new_authors_df.drop_duplicates(subset=["userUuid"], keep="first")
     print(f"📊 去重后本次收集 {len(new_authors_df)} 个不重复作者")
 
-    # 读取本月上一次运行结果
+    # 读取本批次上一次运行结果
     if os.path.exists(new_excel_path):
         try:
             existing_df = pd.read_excel(new_excel_path)
             existing_uuids = set(existing_df["userUuid"].dropna().astype(str).tolist())
 
             print(
-                f"本月上次结果：{len(existing_df)} 条记录，{len(existing_uuids)} 个不重复 userUuid"
+                f"本批次上次结果：{len(existing_df)} 条记录，{len(existing_uuids)} 个不重复 userUuid"
             )
 
         except Exception as e:
@@ -65,7 +70,7 @@ def update_author_excel(collected_authors: list):
             print("⚠️ 为避免覆盖已有数据，本次停止更新 Excel")
             return
     else:
-        print("本月第一次运行，跳过与上一次结果的对比")
+        print("本批次第一次运行，跳过与上一次结果的对比")
 
         existing_df = pd.DataFrame()
         existing_uuids = set()
@@ -95,14 +100,14 @@ def update_author_excel(collected_authors: list):
 
         print("✅ 作者数据更新成功！")
         print(f"   - 本次新增: {len(truly_new)}")
-        print(f"   - 本月累计: {len(result_df)}")
+        print(f"   - 本批次累计: {len(result_df)}")
         print(f"   - 保存位置: {new_excel_path}")
 
     except Exception as e:
         print(f"❌ 保存失败: {e}")
 
 
-def crawl_video_models():
+def crawl_video_models(batch, auth):
     """
     爬取视频模型广场数据
     """
@@ -113,13 +118,11 @@ def crawl_video_models():
     base_url = "https://api2.liblib.art/api/www/model/video/stream"
 
     # 创建保存数据的文件夹
-    save_dir = r"D:\Example\LibLibData\初始表\视频指定标签\liblib_video_json"
+    save_dir = batch / "featured" / "liblib_video_json"
     if not os.path.exists(save_dir):
         os.makedirs(save_dir)
 
-    # 注意：Token 和 WebId 可能会过期，如果请求失败请更新这两个值
-    token = ""
-    webid = ""
+    token, webid = auth
 
     # 生成一个固定的 requestId 用于本次会话
     request_id = str(uuid.uuid4())
@@ -372,8 +375,22 @@ def crawl_video_models():
     print(f"{'=' * 70}")
 
     # 更新作者总表
-    update_author_excel(collected_authors)
+    update_author_excel(collected_authors, batch)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="采集视频初始表")
+    parser.add_argument("--batch", help="在已有视频初始表批次中运行此策略")
+    args = parser.parse_args(argv)
+    root, values = config.read_config()
+    auth = config.credentials(values, "LIBLIB")
+    module = root / "初始表" / "视频特效"
+    if args.batch:
+        batch = config.open_batch(module, args.batch)
+    else:
+        batch, _ = config.create_batch(module)
+    crawl_video_models(batch, auth)
 
 
 if __name__ == "__main__":
-    crawl_video_models()
+    raise SystemExit(config.run(main))

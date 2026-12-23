@@ -1,9 +1,18 @@
-"""修改输入输出即可"""
+"""汇总指定批次的作者资料。"""
 
 import json
 import os
+import sys
+from pathlib import Path
 
 import pandas as pd
+
+# 支持在仓库根目录或业务目录直接运行脚本。
+REPO = Path(__file__).resolve().parents[1]
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
+
+import config
 
 
 def extract_json_data(json_data, prefix=""):
@@ -33,7 +42,15 @@ def process_json_files(directory, out_file):
     df.to_excel(out_file, index=False)
 
 
+def main(argv=None):
+    batch, _ = config.existing_batch("视频特效", argv)
+    source = batch / "全部视频作者"
+    out_file = config.author_excel(batch, video=True)
+    if not source.is_dir():
+        raise FileNotFoundError(source)
+    out_file.parent.mkdir(exist_ok=True)
+    process_json_files(source, out_file)
+
+
 if __name__ == "__main__":
-    input_dir = r"D:\Example\LibLibData\视频特效\20261115\全部视频作者"  # 每月修改
-    out_file = r"D:\Example\LibLibData\视频特效\20261115\2026.11_视频作者数据.xlsx"  # 每月修改
-    process_json_files(input_dir, out_file)
+    raise SystemExit(config.run(main))

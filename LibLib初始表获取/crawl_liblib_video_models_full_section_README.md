@@ -33,27 +33,11 @@ python -m pip install -r ../requirements.txt
 
 ## 3. 运行前配置
 
-### 3.1 Token 和 WebId
+### 3.1 本地配置和批次
 
-脚本中的 Token 和 WebId 已留空，运行前仅在本地副本填写。
+在源码根目录的 `.env` 中配置 `DATA_ROOT`、`LIBLIB_TOKEN` 和 `LIBLIB_WEBID`。首次执行按本地日期创建 `初始表/视频特效/YYYYMMDD/`。若指定标签策略已建立当日目录，使用 `--batch YYYYMMDD` 明确选择已有批次。
 
-如果接口返回登录失效、鉴权失败或其他身份相关错误，需要从当前有效的 Liblib 浏览器会话中更新 Token 和 WebId。不要把包含真实凭据的脚本公开分享或提交到公共代码仓库。
-
-### 3.2 Excel 保存目录
-
-脚本中的作者 Excel 保存目录由以下变量控制：
-
-```python
-AUTHOR_EXCEL_BASE_PATH = r"D:\Example\LibLibData\初始表\视频\update"
-```
-
-运行前请确认该目录已经存在且当前用户有写入权限。如需更换目录，修改为实际使用的绝对路径，例如：
-
-```python
-AUTHOR_EXCEL_BASE_PATH = r"D:\Example\LibLibData\其他批次\update"
-```
-
-### 3.3 抓取参数
+### 3.2 抓取参数
 
 脚本默认配置如下：
 
@@ -83,10 +67,13 @@ max_pages_per_strategy = 1000
 
 ## 4. 运行方法
 
-在脚本所在目录打开 PowerShell，然后执行：
+在脚本所在目录打开 PowerShell，按目标选择新建或打开已有批次。
 
 ```powershell
 python .\crawl_liblib_video_models_full_section.py
+
+# 或打开已有批次
+python .\crawl_liblib_video_models_full_section.py --batch 20261215
 ```
 
 如果使用 Conda 环境，请先激活已经安装依赖的环境：
@@ -123,7 +110,7 @@ python .\crawl_liblib_video_models_full_section.py
 JSON 文件的示例输出目录如下。
 
 ```text
-D:\Example\LibLibData\初始表\视频全板块\liblib_video_json
+D:\Example\LibLibData\初始表\视频特效\20261215\full_section\liblib_video_json
 ```
 
 文件名示例：
@@ -136,19 +123,19 @@ JSON 只保存本次运行中首次遇到的模型。同一个模型使用 `(uui
 
 ### 6.2 作者 Excel
 
-作者表按月份保存，文件名格式为：
+作者表写入本批次的 `update/`，文件名月份取自批次目录。
 
 ```text
 all_video_userUuid_YYYYMM.xlsx
 ```
 
-例如在 2026 年 10 月运行时，文件名为：
+例如打开 2026 年 10 月创建的批次时，文件名为：
 
 ```text
 all_video_userUuid_202610.xlsx
 ```
 
-同一个月重复运行时，脚本会读取当月已有文件，按 `userUuid` 去重后追加新作者，不会重复写入已经存在的作者。
+同一批次重复运行时，脚本会读取本批次已有文件，按 `userUuid` 去重后追加新作者，不会重复写入已经存在的作者。
 
 Excel 默认包含以下字段：
 
@@ -185,7 +172,7 @@ Excel 默认包含以下字段：
 
 请检查：
 
-- `AUTHOR_EXCEL_BASE_PATH` 指向的目录是否存在。
+- `DATA_ROOT` 与所选批次是否正确。
 - 当前用户是否有写入权限。
 - Excel 文件是否正被其他程序占用。
 - 是否已经安装 `openpyxl`。
@@ -198,7 +185,7 @@ Excel 默认包含以下字段：
 concurrency = 2
 ```
 
-也可以稍后重新运行。脚本会继续按当月 Excel 中已有的 `userUuid` 去重，但 JSON 的运行内去重集合不会跨进程保存。
+也可以稍后重新运行。脚本会继续按本批次 Excel 中已有的 `userUuid` 去重，但 JSON 的运行内去重集合不会跨进程保存。
 
 ### 抓取时间较长
 

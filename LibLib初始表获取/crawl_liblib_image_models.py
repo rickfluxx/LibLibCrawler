@@ -1,24 +1,27 @@
+import argparse
 import json
 import os
+import sys
 import time
 import uuid
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
-from datetime import datetime
+from io import BytesIO
+from pathlib import Path
 
 import pandas as pd
 import requests
+
+# 支持在仓库根目录或业务目录直接运行脚本。
+REPO = Path(__file__).resolve().parents[1]
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
+
+import config
 
 # ============ 测试开关 ============
 # True: 使用修复后的终止逻辑（严格终止）
 # False: 使用原有终止逻辑（可能存在漏洞但数据量大）
 USE_STRICT_STOP_LOGIC = False  # 修改这里切换逻辑
-
-# 总表 Excel 路径（基础路径，实际保存时会加上月份后缀）
-AUTHOR_EXCEL_BASE_PATH = r"D:\Example\LibLibData\初始表\图片\all_models_userUuid"
-# 用于去重对比的总表路径
-AUTHOR_EXCEL_MASTER_PATH = (
-    r"D:\Example\LibLibData\初始表\图片\all_models_userUuid_master_202601.xlsx"
-)
 
 # ============ 策略配置 ============
 STRATEGY_DEEP_COVERAGE = {
@@ -73,11 +76,11 @@ STRATEGY_DAILY_UPDATE = {
 }
 
 
-def update_author_excel(collected_authors: list):
+def update_author_excel(collected_authors, new_excel_path, existing_uuids):
     """
     将本次爬取的作者与总表对比，追加新作者到新的Excel文件
     通过 userUuid 进行去重判断
-    新文件以运行时的月份命名，如：all_models_userUuid_202501.xlsx
+    新文件以批次月份命名，如：all_models_userUuid_202501.xlsx
     """
     print(f"\n{'=' * 70}")
     print("📝 开始更新作者总表...")
@@ -86,10 +89,6 @@ def update_author_excel(collected_authors: list):
         print("⚠️ 本次没有收集到任何作者信息")
         return
 
-    # 生成带月份的文件名
-    current_month = datetime.now().strftime("%Y%m")
-    new_excel_path = f"{AUTHOR_EXCEL_BASE_PATH}_{current_month}.xlsx"
-
     # 将收集的作者转为 DataFrame
     new_authors_df = pd.DataFrame(collected_authors)
     print(f"📊 本次爬取共收集 {len(new_authors_df)} 条作者记录")
@@ -97,19 +96,6 @@ def update_author_excel(collected_authors: list):
     # 先对本次收集的作者按 userUuid 去重
     new_authors_df = new_authors_df.drop_duplicates(subset=["userUuid"], keep="first")
     print(f"📊 去重后本次收集 {len(new_authors_df)} 个不重复作者")
-
-    # 读取总表（如果存在）用于去重对比
-    if os.path.exists(AUTHOR_EXCEL_MASTER_PATH):
-        try:
-            existing_df = pd.read_excel(AUTHOR_EXCEL_MASTER_PATH)
-            existing_uuids = set(existing_df["userUuid"].dropna().astype(str).tolist())
-            print(f"📖 总表已有 {len(existing_df)} 条记录，{len(existing_uuids)} 个不重复 userUuid")
-        except Exception as e:
-            print(f"⚠️ 读取总表失败: {e}，将不进行去重")
-            existing_uuids = set()
-    else:
-        print("📖 总表不存在，将不进行去重")
-        existing_uuids = set()
 
     # 筛选出不在总表中的新作者
     new_authors_df["userUuid_str"] = new_authors_df["userUuid"].astype(str)
@@ -137,7 +123,7 @@ def update_author_excel(collected_authors: list):
     print(f"{'=' * 70}\n")
 
 
-def crawl_image_models(strategy_config=None):
+def crawl_image_models(batch, auth, existing_uuids, strategy_config=None):
     """
     主爬虫函数，支持策略配置
     :param strategy_config: 策略配置字典，如果为None则使用默认策略
@@ -152,15 +138,13 @@ def crawl_image_models(strategy_config=None):
     base_url = "https://api2.liblib.art/api/www/model/feed/stream"
 
     # 创建保存数据的文件夹
-    save_dir = r"D:\Example\LibLibData\初始表\图片\liblib_image_json"
+    strategy = "deep" if strategy_config["dimension"] == "types" else "daily"
+    save_dir = batch / strategy / "liblib_image_json"
     if not os.path.exists(save_dir):
         os.makedirs(save_dir)
         print(f"已创建文件夹: {save_dir}")
 
-    # 关键参数
-    # 注意：Token 和 WebId 可能会过期，如果请求失败请更新这两个值
-    token = ""
-    webid = ""
+    token, webid = auth
     request_id = str(uuid.uuid4())
 
     # 构造请求头（注意：Token 可能需要更新）
@@ -427,10 +411,31 @@ def crawl_image_models(strategy_config=None):
     print(f"{'=' * 70}")
 
     # 更新作者总表
-    update_author_excel(collected_authors)
+    output = batch / strategy / f"all_models_userUuid_{batch.name[:6]}.xlsx"
+    update_author_excel(collected_authors, output, existing_uuids)
 
 
-if __name__ == "__main__":
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="发现图片作者，可使用历史主表排除已有作者")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--input", type=Path, help="可选的历史作者主表")
+    source.add_argument("--batch", help="打开原批次并沿用其历史主表")
+    args = parser.parse_args(argv)
+    root, values = config.read_config()
+    auth = config.credentials(values, "LIBLIB")
+    module = root / "初始表" / "图片模型"
+    batch = config.open_batch(module, args.batch) if args.batch else None
+
+    content = None
+    if args.input:
+        content = config.input_path(args.input).read_bytes()
+    elif batch and (batch / "authors_master.xlsx").is_file():
+        content = (batch / "authors_master.xlsx").read_bytes()
+
+    existing = set()
+    if content is not None:
+        existing = set(pd.read_excel(BytesIO(content))["userUuid"].dropna().astype(str))
+
     print("=" * 70)
     print("🤖 LibLib AI 爬虫系统")
     print("=" * 70)
@@ -446,7 +451,11 @@ if __name__ == "__main__":
     else:
         selected_strategy = STRATEGY_DAILY_UPDATE
 
-    crawl_image_models(selected_strategy)
+    if batch is None:
+        batch, _ = config.create_batch(module)
+        if content is not None:
+            (batch / "authors_master.xlsx").write_bytes(content)
+    crawl_image_models(batch, auth, existing, selected_strategy)
 
     # 询问是否启动深度挖掘
     print("\n" + "=" * 70)
@@ -460,3 +469,7 @@ if __name__ == "__main__":
             crawler.start_mining(seed_limit=200, max_authors=1000, max_tags=300)
         except Exception as e:
             print(f"深度挖掘启动失败: {e}")
+
+
+if __name__ == "__main__":
+    raise SystemExit(config.run(main))

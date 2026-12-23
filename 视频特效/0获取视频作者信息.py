@@ -1,25 +1,24 @@
-"""
-每月修改
-输出路径， log文件， Token， Webid
-"""
+"""采集视频特效作者资料，按原名单行序记录进度。"""
 
 import json
 import os
 import random
+import sys
 import time
+from pathlib import Path
 
 import pandas as pd
 import requests
 
-USER_UUID_COLUMN = "userUuid"
-EXCEL_PATH = r"D:\Example\LibLibData\视频特效\20261115\all_video_userUuid_202611.xlsx"  # 待修改
-OUTPUT_DIR = r"D:\Example\LibLibData\视频特效\20261115\全部视频作者"  # 每月修改
-PROGRESS_FILE = (
-    r"D:\Example\LibLibData\视频特效\20261115\progress_video_author_2026.11.15.txt"  # 每月修改
-)
+# 支持在仓库根目录或业务目录直接运行脚本。
+REPO = Path(__file__).resolve().parents[1]
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
+
+import config
 
 
-def lib_request(url, data):
+def lib_request(url, data, auth):
     headers = {
         "Connection": "keep-alive",
         "Content-Type": "application/json",
@@ -34,38 +33,36 @@ def lib_request(url, data):
         "Sec-Fetch-Dest": "empty",
         "Sec-Fetch-Mode": "cors",
         "Sec-Fetch-Site": "same-site",
-        "Token": "",  # 每月修改
+        "Token": auth[0],
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36 Edg/147.0.0.0",
-        "Webid": "",  # 每月修改
+        "Webid": auth[1],
     }
     return requests.post(url, headers=headers, json=data, timeout=(20, 30))
 
 
-def get_video_author(uuid, num):
+def get_video_author(uuid, num, batch, auth):
     timestamp_milliseconds = int(time.time() * 1000)
-    response = lib_request(
-        f"https://www.liblib.art/api/www/user/getPersonInfo/{uuid}?{timestamp_milliseconds}", {}
-    )
+    url = f"https://www.liblib.art/api/www/user/getPersonInfo/{uuid}?{timestamp_milliseconds}"
+    response = lib_request(url, {}, auth)
     if response.status_code == 200:
         with open(
-            os.path.join(OUTPUT_DIR, f"video_author_{num}.json"), "w", encoding="utf-8"
+            batch / "全部视频作者" / f"video_author_{num}.json", "w", encoding="utf-8"
         ) as json_file:
             json.dump(response.json(), json_file, ensure_ascii=False, indent=4)
         return True
-    log_failure(uuid, num, response.status_code, response.text.strip())
+    log_failure(batch, uuid, num, response.status_code, response.text.strip())
     return False
 
 
-def log_failure(uuid, num, status_code, message):
-    with open(
-        r"D:\Example\LibLibData\视频特效\20261115\failures_video.log", "a", encoding="utf-8"
-    ) as f:
+def log_failure(batch, uuid, num, status_code, message):
+    with (batch / "failures_video.log").open("a", encoding="utf-8") as f:
         f.write(
             f"UUID: {uuid}, Number: {num}, Status Code: {status_code}, Message: {message[:200]}\n"
         )
 
 
-def task_read(excel_name, column_name):
+def task_read(excel_name):
+    column_name = "userUuid"
     df = pd.read_excel(excel_name, sheet_name="Sheet1")
     if column_name not in df.columns:
         raise ValueError(f"Excel 列 {column_name} 不存在，请核对视频作者总表结构")
@@ -73,21 +70,29 @@ def task_read(excel_name, column_name):
     return uuids.reset_index(drop=True), uuids.count()
 
 
-def save_progress(index):
-    with open(PROGRESS_FILE, "w") as f:
+def save_progress(progress_file, index):
+    with open(progress_file, "w") as f:
         f.write(str(index))
 
 
-def load_progress():
-    if os.path.exists(PROGRESS_FILE):
-        with open(PROGRESS_FILE, "r") as f:
+def load_progress(progress_file):
+    if os.path.exists(progress_file):
+        with open(progress_file, "r") as f:
             return int(f.read().strip() or 0)
     return 0
 
 
-def main():
-    df_uuid, total = task_read(EXCEL_PATH, USER_UUID_COLUMN)
-    start_index = load_progress()
+def main(argv=None):
+    args = config.input_args(argv)
+    root, values = config.read_config()
+    auth = config.credentials(values, "LIBLIB")
+    batch, df_uuid, total = config.author_batch(root / "视频特效", args, task_read, video=True)
+    (batch / "全部视频作者").mkdir(exist_ok=True)
+    progress_file = config.author_progress(batch, video=True)
+    start_index = load_progress(progress_file)
+
+    if not 0 <= start_index <= total:
+        raise ValueError(f"进度超出名单范围：{progress_file}")
 
     # 统计变量
     total_start_time = time.time()
@@ -96,13 +101,13 @@ def main():
 
     start_time = time.time()
     for idx in range(start_index, total):
-        if get_video_author(df_uuid[idx], idx + 1):
+        if get_video_author(df_uuid[idx], idx + 1, batch, auth):
             success_count += 1
-            save_progress(idx + 1)
+            save_progress(progress_file, idx + 1)
             print(f"Progress: {idx + 1}/{total}, 成功")
         else:
             fail_count += 1
-            save_progress(idx + 1)
+            save_progress(progress_file, idx + 1)
             print(f"Progress: {idx + 1}/{total}, 失败")
 
         time.sleep(random.uniform(0.5, 0.8))
@@ -132,5 +137,4 @@ def main():
 
 
 if __name__ == "__main__":
-    os.makedirs(OUTPUT_DIR, exist_ok=True)
-    main()
+    raise SystemExit(config.run(main))

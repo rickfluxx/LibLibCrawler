@@ -1,23 +1,24 @@
-"""
-每月修改：
-Webid，Token，输出, log文件。
-"""
+"""采集图片模型作者资料，按原名单行序记录进度。"""
 
 import json
 import os
 import random
+import sys
 import time
+from pathlib import Path
 
 import pandas as pd
 import requests
 
-OUT_DIR = r"D:\Example\LibLibData\图片模型\20261215\全部模型作者"  # 每月修改日期
-progress_file = (
-    r"D:\Example\LibLibData\图片模型\20261215\progress_author_2026.12.15.txt"  # 每月修改
-)
+# 支持在仓库根目录或业务目录直接运行脚本。
+REPO = Path(__file__).resolve().parents[1]
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
+
+import config
 
 
-def lib_request(url, data):
+def lib_request(url, data, auth):
     headers = {
         "Content-Type": "application/json",
         "Accept": "application/json, text/plain, */*",
@@ -31,35 +32,33 @@ def lib_request(url, data):
         "Sec-Fetch-Dest": "empty",
         "Sec-Fetch-Mode": "cors",
         "Sec-Fetch-Site": "same-site",
-        "Token": "",  # 每月修改
+        "Token": auth[0],
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36 Edg/147.0.0.0",
-        "Webid": "",  # 每月修改
+        "Webid": auth[1],
     }
     response = requests.post(url, headers=headers, json=data, timeout=(20, 30))
     return response
 
 
-def get_author(uuid, num):
+def get_author(uuid, num, batch, auth):
     # 转换为Unix时间戳（毫秒）
     timestamp_milliseconds = int(time.time() * 1000)
 
     data = {}
-    response = lib_request(
-        f"https://www.liblib.art/api/www/user/getPersonInfo/{uuid}?" + str(timestamp_milliseconds),
-        data,
-    )
+    url = f"https://www.liblib.art/api/www/user/getPersonInfo/{uuid}?{timestamp_milliseconds}"
+    response = lib_request(url, data, auth)
     if response.status_code == 200:
-        file_path = os.path.join(OUT_DIR, f"model_author_{num}.json")
+        file_path = batch / "全部模型作者" / f"model_author_{num}.json"
         with open(file_path, "w", encoding="utf-8") as json_file:
             json.dump(response.json(), json_file, ensure_ascii=False, indent=4)
         return 1
     else:
-        log_failure(uuid, num, response.status_code)
+        log_failure(batch, uuid, num, response.status_code)
         return 0
 
 
-def log_failure(uuid, num, status_code):
-    with open(r"D:\Example\LibLibData\图片模型\20261215\failures.log", "a") as f:
+def log_failure(batch, uuid, num, status_code):
+    with open(batch / "failures.log", "a", encoding="utf-8") as f:
         f.write(f"UUID: {uuid}, Number: {num}, Status Code: {status_code}\n")
 
 
@@ -81,11 +80,17 @@ def load_progress(progress_file):
     return 0
 
 
-def main():
-    os.makedirs(OUT_DIR, exist_ok=True)
-    df_uuid, num = task_read(r"D:\Example\LibLibData\图片模型\20261215\all_models_userUuid.xlsx")
-
+def main(argv=None):
+    args = config.input_args(argv)
+    root, values = config.read_config()
+    auth = config.credentials(values, "LIBLIB")
+    batch, df_uuid, num = config.author_batch(root / "图片模型", args, task_read)
+    (batch / "全部模型作者").mkdir(exist_ok=True)
+    progress_file = config.author_progress(batch)
     start_index = load_progress(progress_file)
+
+    if not 0 <= start_index <= num:
+        raise ValueError(f"进度超出名单范围：{progress_file}")
 
     # 统计变量
     success_count = 0
@@ -94,9 +99,9 @@ def main():
 
     start_time = time.time()
     for i in range(start_index, num):
-        re = get_author(df_uuid[i], i + 1)
+        success = get_author(df_uuid[i], i + 1, batch, auth)
 
-        if re == 1:
+        if success:
             success_count += 1
             save_progress(progress_file, i + 1)
             print(f"Progress: {i + 1}/{num},成功")
@@ -132,4 +137,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(config.run(main))

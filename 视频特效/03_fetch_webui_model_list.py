@@ -1,22 +1,24 @@
-"""
-每月修改
-Token, Webid, 输入输出
-"""
+"""采集指定批次的作者模型列表。"""
 
 import json
 import os
 import random
+import sys
 import time
+from pathlib import Path
 
 import pandas as pd
 import requests
 
-INPUT_FILE = r"D:\Example\LibLibData\视频特效\20261115\2026.11_视频作者数据.xlsx"  # 每月修改
-OUT_DIR = r"D:\Example\LibLibData\视频特效\20261115\视频模型"  # 每月修改
-os.makedirs(OUT_DIR, exist_ok=True)
+# 支持在仓库根目录或业务目录直接运行脚本。
+REPO = Path(__file__).resolve().parents[1]
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
+
+import config
 
 
-def get_one(userUuid, num, pageNo):
+def get_one(userUuid, num, pageNo, output_dir, auth):
     timestamp_milliseconds = int(time.time() * 1000)
 
     # 请求的URL
@@ -36,9 +38,9 @@ def get_one(userUuid, num, pageNo):
         "Sec-Fetch-Dest": "empty",
         "Sec-Fetch-Mode": "cors",
         "Sec-Fetch-Site": "same-site",
-        "Token": "",  # 每月修改
+        "Token": auth[0],
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36 Edg/147.0.0.0",
-        "Webid": "",  # 每月修改
+        "Webid": auth[1],
     }
     data_ = {"pageNo": pageNo, "pageSize": 10, "uuid": userUuid, "status": -2, "type": 0}
 
@@ -49,7 +51,7 @@ def get_one(userUuid, num, pageNo):
         total_ = response_data["data"]["total"]
         realGet = len(response_data["data"]["list"])
         # 将响应数据写入JSON文件
-        file_path = os.path.join(OUT_DIR, f"creator_{num}_page_{pageNo}.json")
+        file_path = os.path.join(output_dir, f"creator_{num}_page_{pageNo}.json")
         with open(file_path, "w", encoding="utf-8") as json_file:
             json.dump(response_data, json_file, ensure_ascii=False, indent=4)
 
@@ -72,8 +74,12 @@ def task_read(excel_file):
     return df1, len(df1)
 
 
-if __name__ == "__main__":
-    df1, df1_num = task_read(INPUT_FILE)
+def main(argv=None):
+    batch, values = config.existing_batch("视频特效", argv)
+    auth = config.credentials(values, "LIBLIB")
+    df1, df1_num = task_read(config.author_excel(batch, video=True))
+    output_dir = batch / "视频模型"
+    output_dir.mkdir(exist_ok=True)
     fail_list_1 = []
     fail_list_2 = []
 
@@ -81,7 +87,7 @@ if __name__ == "__main__":
     for i in range(df1_num):
         try:
             print(f"第{i + 1}个任务开始")
-            rs, msg, res = get_one(df1[i], i + 1, 1)
+            rs, msg, res = get_one(df1[i], i + 1, 1, output_dir, auth)
             if rs == 1:
                 print("第1个页面获取成功")
                 if res == 1:
@@ -91,14 +97,14 @@ if __name__ == "__main__":
                     realTotalGet = (total_ + 9) // 10
                     for b in range(2, realTotalGet + 1):
                         try:
-                            rs, msg, res = get_one(df1[i], i + 1, b)
+                            rs, msg, res = get_one(df1[i], i + 1, b, output_dir, auth)
                             if rs == 1:
                                 print(f"第{i + 1}个任务，第{b}页获取成功！")
                             else:
                                 print(f"第{i + 1}个任务，第{b}页获取失败,原因：{msg}")
                         except:
                             print("重新获取中")
-                            r1, m1, res1 = get_one(df1[i], i + 1, b)
+                            r1, m1, res1 = get_one(df1[i], i + 1, b, output_dir, auth)
                             if r1 == 1:
                                 print(f"第{i + 1}个任务，第{b}页重新获取成功！")
                             else:
@@ -119,3 +125,7 @@ if __name__ == "__main__":
 
             if time.time() - t1 > 60:
                 time.sleep(10)
+
+
+if __name__ == "__main__":
+    raise SystemExit(config.run(main))

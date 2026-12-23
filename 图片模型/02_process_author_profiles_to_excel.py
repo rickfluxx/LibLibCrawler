@@ -1,9 +1,18 @@
-"""每月修改输入输出即可"""
+"""汇总指定批次的作者资料。"""
 
 import json
 import os
+import sys
+from pathlib import Path
 
 import pandas as pd
+
+# 支持在仓库根目录或业务目录直接运行脚本。
+REPO = Path(__file__).resolve().parents[1]
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
+
+import config
 
 
 def extract_json_data(json_data, prefix=""):
@@ -33,9 +42,15 @@ def process_json_files(directory, out_file):
     df.to_excel(out_file, index=False)
 
 
-if __name__ == "__main__":
-    directory_path = r"D:\Example\LibLibData\图片模型\20261215\全部模型作者"
-    out_file = r"D:\Example\LibLibData\图片模型\20261215\作者\2026.12_作者数据.xlsx"  # 两处日期
-    os.makedirs(os.path.dirname(out_file), exist_ok=True)
+def main(argv=None):
+    batch, _ = config.existing_batch("图片模型", argv)
+    source = batch / "全部模型作者"
+    out_file = config.author_excel(batch)
+    if not source.is_dir():
+        raise FileNotFoundError(source)
+    out_file.parent.mkdir(exist_ok=True)
+    process_json_files(source, out_file)
 
-    process_json_files(directory_path, out_file)
+
+if __name__ == "__main__":
+    raise SystemExit(config.run(main))

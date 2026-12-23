@@ -1,21 +1,25 @@
-"""每月全量采集 LibTV。运行前检查 INPUT_FILE、OUT_DIR、TOKEN 和 WEBID。"""
+"""从指定视频作者汇总表创建独立的 LibTV 批次。"""
 
 import csv
 import json
 import random
+import sys
 import time
 from collections import Counter
-from datetime import datetime
+from io import BytesIO
 from pathlib import Path
 
 import pandas as pd
 import requests
 
-INPUT_FILE = r"D:\Example\LibLibData\视频特效\20261115\2026.11_视频作者数据.xlsx"  # 每月修改
-OUT_DIR = Path(rf"D:\Example\LibLibData\LibTV\LibTV_{datetime.now():%Y%m%d}")
+# 支持在仓库根目录或业务目录直接运行脚本。
+REPO = Path(__file__).resolve().parents[1]
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
+
+import config
+
 USER_UUID_COLUMN = "data.userDetail.uuid"
-TOKEN = ""  # 每月检查
-WEBID = ""  # 每月检查
 RESULT_FIELDS = [
     "Excel行号",
     "作者UUID",
@@ -36,7 +40,7 @@ def read_authors(excel_file):
     return df[USER_UUID_COLUMN].tolist()
 
 
-def create_session():
+def create_session(auth):
     session = requests.Session()
     session.headers.update(
         {
@@ -44,8 +48,8 @@ def create_session():
             "Content-Type": "application/json",
             "Origin": "https://www.liblib.art",
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36 Edg/156.0.0.0",
-            "Token": TOKEN,
-            "Webid": WEBID,
+            "Token": auth[0],
+            "Webid": auth[1],
         }
     )
     return session
@@ -154,18 +158,33 @@ def collect_author(session, uuid, data_dir, result):
     result["状态"] = "部分失败" if failed_pages else "完成"
 
 
-def main():
-    authors = read_authors(INPUT_FILE)
-    data_dir = OUT_DIR / "data"
-    data_dir.mkdir(parents=True, exist_ok=False)
-    results_path = OUT_DIR / "author_results.csv"
+def main(argv=None):
+    args = config.input_args(argv)
+    root, values = config.read_config()
+    auth = config.credentials(values, "LIBTV")
+    if args.batch:
+        batch = config.open_batch(root / "LibTV", args.batch)
+        if (batch / "author_results.csv").exists():
+            raise FileExistsError(f"已有采集记录，不能覆盖：{batch}")
+        authors = read_authors(batch / "author_profiles.xlsx")
+    else:
+        content = config.input_path(args.input).read_bytes()
+        authors = read_authors(BytesIO(content))
+        if not authors:
+            raise ValueError("视频作者表为空")
+        batch, _ = config.create_batch(root / "LibTV")
+        (batch / "author_profiles.xlsx").write_bytes(content)
+
+    data_dir = batch / "data"
+    data_dir.mkdir(exist_ok=False)
+    results_path = batch / "author_results.csv"
     counts = Counter()
     start_time = time.monotonic()
-    print(f"输入共 {len(authors)} 行，输出目录：{OUT_DIR}")
+    print(f"输入共 {len(authors)} 行，输出目录：{batch}")
 
     try:
         with (
-            create_session() as session,
+            create_session(auth) as session,
             results_path.open("w", encoding="utf-8-sig", newline="") as record_file,
         ):
             writer = csv.DictWriter(record_file, fieldnames=RESULT_FIELDS)
@@ -224,4 +243,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(config.run(main))

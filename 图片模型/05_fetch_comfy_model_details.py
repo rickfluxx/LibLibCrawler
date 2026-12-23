@@ -1,19 +1,21 @@
-"""
-每月修改
-输入输出即可
-"""
+"""采集指定批次的模型详情。"""
 
 import json
 import os
 import random
+import sys
 import time
+from pathlib import Path
 
 import pandas as pd
 import requests
 
-INPUT_PATH = r"D:\Example\LibLibData\图片模型\20261215\model_list_comfy.xlsx"  # 每月修改
-OUT_DIR = r"D:\Example\LibLibData\图片模型\20261215\comfy_model"  # 每月修改
-os.makedirs(OUT_DIR, exist_ok=True)
+# 支持在仓库根目录或业务目录直接运行脚本。
+REPO = Path(__file__).resolve().parents[1]
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
+
+import config
 
 
 def lib_request(url, data):
@@ -42,7 +44,7 @@ def task_read(excel_name):
     return df1, len(df1)
 
 
-def model_get(Uuid, num):
+def model_get(Uuid, num, output_dir):
     timestamp_milliseconds = int(time.time() * 1000)
 
     data = {}
@@ -54,7 +56,7 @@ def model_get(Uuid, num):
     if response.status_code == 200:
         response_data = response.json()
         # Save the response to a JSON file
-        file_path = os.path.join(OUT_DIR, f"model__{num}.json")
+        file_path = os.path.join(output_dir, f"model__{num}.json")
         with open(file_path, "w", encoding="utf-8") as json_file:
             json.dump(response_data, json_file, ensure_ascii=False, indent=4)
         return 1, "成功"
@@ -63,14 +65,17 @@ def model_get(Uuid, num):
         return 0, response_data["msg"]
 
 
-if __name__ == "__main__":
-    df1, df1_num = task_read(INPUT_PATH)
+def main(argv=None):
+    batch, _ = config.existing_batch("图片模型", argv)
+    df1, df1_num = task_read(batch / "model_list_comfy.xlsx")
+    output_dir = batch / "comfy_model"
+    output_dir.mkdir(exist_ok=True)
     fail_list = []
 
     t1 = time.time()
     for i in range(df1_num):
         try:
-            rs, msg = model_get(df1[i], i + 1)
+            rs, msg = model_get(df1[i], i + 1, output_dir)
             if rs != 1:
                 fail_list.append(i)
         except:
@@ -94,3 +99,7 @@ if __name__ == "__main__":
     print(f"成功数量：{df1_num - len(fail_list)}")
     print(f"失败数量：{len(fail_list)}")
     print(f"失败索引：{fail_list}")
+
+
+if __name__ == "__main__":
+    raise SystemExit(config.run(main))

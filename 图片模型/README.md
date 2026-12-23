@@ -10,13 +10,19 @@
 python -m pip install -r ../requirements.txt
 ```
 
-- **网络权限**：需具备访问 `https://www.liblib.art` 的权限。
-- **配置更新**：每月仅在仓库外的运行副本中更新 `Token` 和 `Webid`。[.gitignore](../.gitignore) 无法保护写在脚本里的真实凭据。
-- **数据目录**：示例路径为 `D:\Example\LibLibData\图片模型\20261215`。每月使用独立目录，放入本期名单并修改日期，同时**同步修改脚本中的文件路径**。
+在根目录按 [.env.example](../.env.example) 准备 `.env`，配置 `DATA_ROOT`、`LIBLIB_TOKEN` 和 `LIBLIB_WEBID`。以下命令在图片模型目录运行。输入的相对路径从仓库根目录解析。
+
+```powershell
+python .\01_fetch_author_profiles.py --input "../LibLibData/名单/图片作者.xlsx"
+python .\utils_fetch_author_profiles_retry.py --batch 20261215
+python .\02_process_author_profiles_to_excel.py --batch 20261215
+```
+
+首次运行创建本地日期目录。将后续示例的 `20261215` 换成实际批次名。作者采集中断后，使用 `01_fetch_author_profiles.py --batch 20261215` 继续。列表、列表汇总和详情也都使用 `--batch`。完整示例见[月度采集操作指南](../docs/月度采集操作指南.md)。
 
 ## 数据流概览（核心四步走）
 
-1.  **获取作者概况**：根据提供的 `alluseruid` 列表，抓取每位作者的基础概况信息。
+1.  **获取作者概况**：根据提供的 `userUuid` 列表，抓取每位作者的基础概况信息。
 2.  **汇总作者信息**：处理上一步生成的 JSON 文件，生成一份包含所有作者信息的汇总 Excel 表。
 3.  **获取模型列表**：以作者为单位，分别爬取 **WebUI** 和 **Comfy** 两类模型的列表，并整理成两个独立的 Excel 列表文件。
 4.  **获取模型详情**：根据上一步生成的两个模型列表，分别爬取每一条模型的详细信息。
@@ -41,7 +47,7 @@ python -m pip install -r ../requirements.txt
 
 1.  **运行策略**：
     *   **限流保护**：脚本内置了定时休眠逻辑（如每运行一段时间休眠几分钟），请勿随意移除，以免触发平台反爬机制。
-    *   **断点续传**：脚本会生成 `progress_*.txt` 文件记录进度。若程序中断，下次运行时会自动读取该文件继续执行。
+    *   **断点续传**：作者采集入口按批次读取 `progress_*.txt`，列表及详情没有自动续采机制。
     *   **异常处理**：检查 `failures.log` 或控制台输出的 `fail_list`。对于失败的任务，可使用 `utils_fetch_author_profiles_retry.py` 或手动调整脚本范围进行补抓。
 
 2.  **数据清洗**：

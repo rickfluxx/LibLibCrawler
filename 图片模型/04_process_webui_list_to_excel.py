@@ -1,12 +1,19 @@
-"""每月修改
-输入输出
-"""
+"""汇总指定批次的分页列表。"""
 
 import json
 import os
 import re
+import sys
+from pathlib import Path
 
 import pandas as pd
+
+# 支持在仓库根目录或业务目录直接运行脚本。
+REPO = Path(__file__).resolve().parents[1]
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
+
+import config
 
 
 # 定义一个函数来过滤非法字符
@@ -43,7 +50,10 @@ def json_to_excel(json_folder, output_excel):
     df.to_excel(output_excel, index=False)
 
 
+def main(argv=None):
+    batch, _ = config.existing_batch("图片模型", argv)
+    json_to_excel(batch / "webui模型", batch / "model_list_webui.xlsx")
+
+
 if __name__ == "__main__":
-    json_folder = r"D:\Example\LibLibData\图片模型\20261215\webui模型"  # 每月修改
-    output_excel = r"D:\Example\LibLibData\图片模型\20261215\model_list_webui.xlsx"  # 每月修改
-    json_to_excel(json_folder, output_excel)
+    raise SystemExit(config.run(main))
